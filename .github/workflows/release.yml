@@ -32,6 +32,14 @@ jobs:
             echo "tag $tag does not match package.json version $pkg" >&2
             exit 1
           fi
+      # Before anything is published, since the registry takes no version back.
+      - name: CHANGELOG.md must have the version's section
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          if ! awk -v v="$version" '/^## /{ if (found) exit; found = ($2 == v); next } found' CHANGELOG.md | grep -q '^### ' ; then
+            echo "CHANGELOG.md has no section for ${version}" >&2
+            exit 1
+          fi
       - run: pnpm run lint
       - run: pnpm run test
       - run: pnpm publish --provenance --no-git-checks

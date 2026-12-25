@@ -21,16 +21,32 @@ NSArray<NSString *> *VPNDTunnelInterfaces(NSDictionary *settings)
   if (settings == nil) {
     return nil;
   }
-  NSMutableArray<NSString *> *tunnels = [NSMutableArray array];
+  // Missing without a network, and Apple doesn't document it: no answer, not an empty one.
   id scoped = settings[@"__SCOPED__"];
-  if ([scoped isKindOfClass:[NSDictionary class]]) {
-    for (id key in (NSDictionary *)scoped) {
-      if ([key isKindOfClass:[NSString class]] && VPNDIsTunnelName(key)) {
-        [tunnels addObject:key];
-      }
+  if (![scoped isKindOfClass:[NSDictionary class]]) {
+    return nil;
+  }
+  NSMutableArray<NSString *> *tunnels = [NSMutableArray array];
+  for (id key in (NSDictionary *)scoped) {
+    if ([key isKindOfClass:[NSString class]] && VPNDIsTunnelName(key)) {
+      [tunnels addObject:key];
     }
   }
   return VPNDSortedUnique(tunnels);
+}
+
+NSNumber *VPNDOnVpn(NSArray<NSString *> *tunnels)
+{
+  if (tunnels == nil) {
+    return nil;
+  }
+  for (NSString *name in tunnels) {
+    if (![name.lowercaseString hasPrefix:@"ipsec"]) {
+      return @YES;
+    }
+  }
+  // An ipsec tunnel by itself is an IKEv2 VPN or the carrier's Wi-Fi calling, and its name doesn't say which.
+  return tunnels.count > 0 ? nil : @NO;
 }
 
 NSString *VPNDProxy(NSDictionary *settings)

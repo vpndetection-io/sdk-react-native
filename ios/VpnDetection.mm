@@ -46,13 +46,8 @@ static NSDictionary *_Nullable VPNDProxySettings(void)
   NSArray<NSString *> *tunnels = VPNDTunnelInterfaces(settings);
   NSString *proxy = VPNDProxy(settings);
 
-  id onVpn = [NSNull null];
-  if (tunnels != nil) {
-    // @YES and @NO, so that JavaScript gets a boolean and not a number.
-    onVpn = tunnels.count > 0 ? @YES : @NO;
-  }
   resolve(@{
-    @"onVpn" : onVpn,
+    @"onVpn" : VPNDOnVpn(tunnels) ?: (id)[NSNull null],
     @"proxy" : proxy ?: (id)[NSNull null],
     @"interfaces" : interfaces ?: (id)[NSNull null],
     @"tunnelInterfaces" : tunnels ?: (id)[NSNull null],

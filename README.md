@@ -52,11 +52,11 @@ export async function checkVoucher(sessionToken: string): Promise<string> {
 | Member | What it tells you |
 | --- | --- |
 | `onVpn` | `true` when the system says this app's traffic goes through a VPN |
-| `proxy` | The HTTP proxy the phone sends traffic through, as `host:port`, or `null` when none is set |
+| `proxy` | The HTTP proxy the phone sends traffic through, as `host:port`, or `null` when none is set. A proxy that a script picks (PAC) is not in it: that shows as `null` on an iPhone and as `localhost` on Android |
 | `interfaces` | The network interfaces that are up |
 | `tunnelInterfaces` | Those among them that look like tunnels |
 
-A phone that won't say answers `null`, which is not `false`:
+A phone that won't say answers `null`, and on Android so does `onVpn` while there is no network at all. That is not `false`:
 
 ```ts
 if (signals.onVpn === true) showHint();   // the phone says it is on a VPN
@@ -152,7 +152,7 @@ There is no location in it, no device or advertising ID, and no list of apps. If
 | Where `onVpn` comes from | The active network's own VPN flag | The tunnels in the system's network settings, since iOS has no public call that says it |
 | What the app has to declare | Nothing. The library brings `INTERNET` and `ACCESS_NETWORK_STATE` | Nothing |
 
-An iPhone always has a few `utun` interfaces up, for the system's own use. You will see them in `interfaces`, while `tunnelInterfaces` has only those that carry the phone's traffic.
+An iPhone always has a few `utun` interfaces up, for the system's own use. You will see them in `interfaces`, while `tunnelInterfaces` has only those that carry the phone's traffic. When the only one of those is an `ipsec`, it may be an IKEv2 VPN or the carrier's Wi-Fi calling, and `onVpn` is `null`, since the name doesn't say which.
 
 ## Other Libraries
 

@@ -38,6 +38,17 @@ test('send posts the exact body once, with the library\'s headers', async () => 
     });
 });
 
+test('a web page leaves User-Agent to the browser', async () => {
+    answerWith('{"action":"allow"}');
+    globalThis.document = {};
+    try {
+        await new RelayClient(URL_).send(SIGNALS);
+    } finally {
+        delete globalThis.document;
+    }
+    assert.deepEqual(Object.keys(calls[0].init.headers), ['Content-Type', 'Accept']);
+});
+
 test('the caller\'s headers go on top, and Content-Type is not theirs to replace', async () => {
     answerWith('{"action":"allow"}');
     await new RelayClient(URL_).send(SIGNALS, {

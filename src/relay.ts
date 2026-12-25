@@ -95,8 +95,11 @@ function requestHeaders(extra: Record<string, string> = {}): Record<string, stri
     const headers: Record<string, string> = {
         'Content-Type': 'application/json; charset=utf-8',
         'Accept': 'application/json',
-        'User-Agent': `${SDK_NAME}/${SDK_VERSION}`,
     };
+    // A page's own is the browser's: setting it there makes the backend's CORS rules name one more header.
+    if (typeof (globalThis as { document?: unknown }).document === 'undefined') {
+        headers['User-Agent'] = `${SDK_NAME}/${SDK_VERSION}`;
+    }
     for (const [name, value] of Object.entries(extra)) {
         const lower = name.toLowerCase();
         if (lower === 'content-type') {
