@@ -49,6 +49,30 @@ test('a web page leaves User-Agent to the browser', async () => {
     assert.deepEqual(Object.keys(calls[0].init.headers), ['Content-Type', 'Accept']);
 });
 
+test('a worker has no document, and leaves it to the browser too', async () => {
+    answerWith('{"action":"allow"}');
+    globalThis.WorkerGlobalScope = class {};
+    try {
+        await new RelayClient(URL_).send(SIGNALS);
+    } finally {
+        delete globalThis.WorkerGlobalScope;
+    }
+    assert.deepEqual(Object.keys(calls[0].init.headers), ['Content-Type', 'Accept']);
+});
+
+test('an app whose polyfill made a document still names the library', async () => {
+    answerWith('{"action":"allow"}');
+    globalThis.document = {};
+    Object.defineProperty(globalThis.navigator, 'product', { value: 'ReactNative', configurable: true });
+    try {
+        await new RelayClient(URL_).send(SIGNALS);
+    } finally {
+        delete globalThis.document;
+        delete globalThis.navigator.product;
+    }
+    assert.equal(calls[0].init.headers['User-Agent'], 'vpndetection-react-native/1.0.0');
+});
+
 test('the caller\'s headers go on top, and Content-Type is not theirs to replace', async () => {
     answerWith('{"action":"allow"}');
     await new RelayClient(URL_).send(SIGNALS, {

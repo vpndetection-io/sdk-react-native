@@ -97,7 +97,7 @@ function requestHeaders(extra: Record<string, string> = {}): Record<string, stri
         'Accept': 'application/json',
     };
     // A page's own is the browser's: setting it there makes the backend's CORS rules name one more header.
-    if (typeof (globalThis as { document?: unknown }).document === 'undefined') {
+    if (!inBrowser()) {
         headers['User-Agent'] = `${SDK_NAME}/${SDK_VERSION}`;
     }
     for (const [name, value] of Object.entries(extra)) {
@@ -114,6 +114,20 @@ function requestHeaders(extra: Record<string, string> = {}): Record<string, stri
         headers[name] = value;
     }
     return headers;
+}
+
+// A page has a `document` and a worker has none. An app can have one too, from a polyfill, so React
+// Native's own mark is read first.
+function inBrowser(): boolean {
+    const scope = globalThis as {
+        navigator?: { product?: unknown };
+        document?: unknown;
+        WorkerGlobalScope?: unknown;
+    };
+    if (scope.navigator?.product === 'ReactNative') {
+        return false;
+    }
+    return typeof scope.document !== 'undefined' || typeof scope.WorkerGlobalScope !== 'undefined';
 }
 
 // A browser's, not among React Native's globals.
