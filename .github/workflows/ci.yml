@@ -48,7 +48,7 @@ jobs:
       - run: ./gradlew assembleRelease -PreactNativeArchitectures=x86_64
         working-directory: ${{ runner.temp }}/app/android
 
-  # The same for the iOS simulator, which is the only place the Objective-C++ module is compiled.
+  # The same for the iOS simulator, which is the only place the Objective-C++ module is compiled and run.
   ios:
     runs-on: macos-latest
     strategy:
@@ -64,9 +64,17 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: scripts/ci-app.sh "$RUNNER_TEMP/app" ${{ matrix.react-native }}
-      - run: bundle install && bundle exec pod install
+      # Ruby 3.4 dropped nkf, which CocoaPods needs, and only a newer React Native's Gemfile names it.
+      - run: |
+          grep -q "'nkf'" ../Gemfile || bundle add nkf --skip-install
+          bundle install
+          bundle exec pod install
         working-directory: ${{ runner.temp }}/app/ios
       - run: >-
           xcodebuild -workspace CiApp.xcworkspace -scheme CiApp -configuration Release
           -sdk iphonesimulator -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
         working-directory: ${{ runner.temp }}/app/ios
+      # The app reads the simulator and sends the signals to a backend this step is.
+      - run: >-
+          node scripts/ci-ios-run.mjs
+          "$RUNNER_TEMP/app/ios/build/Build/Products/Release-iphonesimulator/CiApp.app"
