@@ -51,6 +51,7 @@ jobs:
   # The same for the iOS simulator, which is the only place the Objective-C++ module is compiled and run.
   ios:
     runs-on: macos-latest
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:

@@ -4,12 +4,15 @@
 //   node scripts/ci-ios-run.mjs <CiApp.app>
 
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
 
 const PORT = 8787;
 const WAIT_MS = 180_000;
+// A first boot moves data around, and a stuck one would hold the Mac for hours.
+const COMMAND_MS = 600_000;
 
 const app = process.argv[2];
 if (!app) {
@@ -21,11 +24,11 @@ await main(app);
 async function main(app) {
     const requests = {};
     const server = await listen(requests);
-    const device = newestIphone();
+    const device = await newestIphone();
     console.log(`running on ${device.name}, ${device.runtime}`);
-    simctl('bootstatus', device.udid, '-b');
-    simctl('install', device.udid, app);
-    simctl('launch', device.udid, bundleId(app));
+    await simctl('bootstatus', device.udid, '-b');
+    await simctl('install', device.udid, app);
+    await simctl('launch', device.udid, await bundleId(app));
 
     const end = Date.now() + WAIT_MS;
     while (!requests['/seen'] && Date.now() < end) {
@@ -69,13 +72,13 @@ function checkRequests(requests) {
     assert.deepEqual(seen.answer, { ok: true, action: 'ask', body: { action: 'ask' } });
 }
 
-function bundleId(app) {
+async function bundleId(app) {
     const plist = join(app, 'Info.plist');
-    return execFileSync('plutil', ['-extract', 'CFBundleIdentifier', 'raw', plist], { encoding: 'utf8' }).trim();
+    return (await run('plutil', '-extract', 'CFBundleIdentifier', 'raw', plist)).trim();
 }
 
-function newestIphone() {
-    const { devices } = JSON.parse(simctl('list', 'devices', 'available', '--json'));
+async function newestIphone() {
+    const { devices } = JSON.parse(await simctl('list', 'devices', 'available', '--json'));
     const phones = Object.entries(devices)
         .filter(([runtime]) => runtime.includes('.iOS-'))
         .flatMap(([runtime, list]) => list.map((d) => ({ ...d, runtime: runtime.split('.').pop() })))
@@ -86,5 +89,11 @@ function newestIphone() {
 }
 
 function simctl(...args) {
-    return execFileSync('xcrun', ['simctl', ...args], { encoding: 'utf8' });
+    return run('xcrun', 'simctl', ...args);
+}
+
+// Awaited, never the blocking kind: the app asks this same process while `launch` is still returning.
+async function run(command, ...args) {
+    const options = { encoding: 'utf8', timeout: COMMAND_MS, maxBuffer: 16 * 1024 * 1024 };
+    return (await promisify(execFile)(command, args, options)).stdout;
 }

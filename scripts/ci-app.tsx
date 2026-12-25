@@ -8,7 +8,7 @@ const BACKEND = 'http://localhost:8787';
 
 async function run(): Promise<string> {
     const signals = await readDevice();
-    const answer = await new RelayClient(`${BACKEND}/check`).send(signals);
+    const answer = await new RelayClient(`${BACKEND}/check`, { timeoutMs: 60_000 }).send(signals);
     const seen = JSON.stringify({ signals: toWire(signals), answer: answer });
     await fetch(`${BACKEND}/seen`, { method: 'POST', body: seen });
     return seen;
