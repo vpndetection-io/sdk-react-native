@@ -1,0 +1,224 @@
+import assert from 'node:assert/strict';
+import { afterEach, test } from 'node:test';
+
+const { RelayClient } = await import('../dist/index.web.js');
+
+const URL_ = 'https://api.example.com/check';
+const SIGNALS = { onVpn: true, proxy: null, interfaces: ['lo'], tunnelInterfaces: ['tun0'] };
+const BODY = '{"sdk":{"name":"vpndetection-react-native","version":"1.0.0"},"signals":{"on_vpn":true,'
+    + '"proxy":null,"interfaces":["lo"],"tunnel_interfaces":["tun0"]}}';
+
+const realFetch = globalThis.fetch;
+let calls = [];
+
+afterEach(() => {
+    globalThis.fetch = realFetch;
+    calls = [];
+});
+
+function answerWith(body, status = 200) {
+    globalThis.fetch = async (url, init) => {
+        calls.push({ url: url, init: init });
+        return new Response(body, { status: status });
+    };
+}
+
+test('send posts the exact body once, with the library\'s headers', async () => {
+    answerWith('{"action":"allow"}');
+    await new RelayClient(URL_).send(SIGNALS);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, URL_);
+    assert.equal(calls[0].init.method, 'POST');
+    assert.equal(calls[0].init.redirect, 'manual');
+    assert.equal(calls[0].init.body, BODY);
+    assert.deepEqual(calls[0].init.headers, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Accept': 'application/json',
+        'User-Agent': 'vpndetection-react-native/1.0.0',
+    });
+});
+
+test('the caller\'s headers go on top, and Content-Type is not theirs to replace', async () => {
+    answerWith('{"action":"allow"}');
+    await new RelayClient(URL_).send(SIGNALS, {
+        headers: {
+            'Authorization': 'Bearer t',
+            'content-type': 'text/plain',
+            'CONTENT-TYPE': 'text/xml',
+            'user-agent': 'app/2',
+        },
+    });
+    assert.deepEqual(calls[0].init.headers, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Accept': 'application/json',
+        'Authorization': 'Bearer t',
+        'user-agent': 'app/2',
+    });
+});
+
+test('an answer carries the action and the whole body', async () => {
+    answerWith('{"action":"ask","reason":"vpn","n":1}');
+    assert.deepEqual(await new RelayClient(URL_).send(SIGNALS), {
+        ok: true, action: 'ask', body: { action: 'ask', reason: 'vpn', n: 1 },
+    });
+});
+
+test('any 2xx with an action is an answer', async () => {
+    answerWith('{"action":"allow"}', 201);
+    assert.equal((await new RelayClient(URL_).send(SIGNALS)).ok, true);
+});
+
+test('a status that is not 2xx is http, a redirect included', async () => {
+    for (const status of [302, 401, 500]) {
+        answerWith('{"action":"allow"}', status);
+        assert.deepEqual(await new RelayClient(URL_).send(SIGNALS), {
+            ok: false, error: 'http', status: status, message: `the backend answered ${status}`,
+        });
+    }
+});
+
+test('a 2xx without a non-empty string action is unreadable', async () => {
+    const bodies = [
+        '', 'allow', '<html></html>', 'null', '"allow"', '["allow"]', '{}', '{"action":""}',
+        '{"action":true}', '{"action":null}', '{"Action":"allow"}', '{"action":"allow"} trailing',
+    ];
+    for (const body of bodies) {
+        answerWith(body);
+        const answer = await new RelayClient(URL_).send(SIGNALS);
+        assert.equal(answer.ok, false, body);
+        assert.equal(answer.error, 'unreadable', body);
+        assert.equal(typeof answer.message, 'string');
+    }
+});
+
+// An answer of exactly `bytes` bytes that would be fine at any length.
+function padded(bytes) {
+    const frame = '{"action":"allow","pad":""}';
+    return frame.replace('""', `"${'a'.repeat(bytes - frame.length)}"`);
+}
+
+test('an answer of 64 KiB is read and one byte more is not', async () => {
+    answerWith(padded(65_536));
+    assert.equal((await new RelayClient(URL_).send(SIGNALS)).ok, true);
+    answerWith(padded(65_537));
+    assert.deepEqual(await new RelayClient(URL_).send(SIGNALS), {
+        ok: false, error: 'unreadable', message: 'the answer is over 64 KiB',
+    });
+});
+
+test('a streamed answer is canceled at the cap, not read to its end', async () => {
+    let pulled = 0;
+    let canceled = false;
+    globalThis.fetch = async () => new Response(new ReadableStream({
+        pull(controller) {
+            pulled += 1;
+            controller.enqueue(new Uint8Array(16_384).fill(32));
+        },
+        cancel() {
+            canceled = true;
+        },
+    }));
+    const answer = await new RelayClient(URL_).send(SIGNALS);
+    assert.equal(answer.error, 'unreadable');
+    assert.equal(canceled, true);
+    assert.ok(pulled < 10, `pulled ${pulled} chunks`);
+});
+
+// React Native's fetch has no body stream: only the whole text.
+test('without a body stream the text is read, and capped the same', async () => {
+    for (const [bytes, ok] of [[65_536, true], [65_537, false]]) {
+        globalThis.fetch = async () => ({ status: 200, text: async () => padded(bytes) });
+        assert.equal((await new RelayClient(URL_).send(SIGNALS)).ok, ok);
+    }
+});
+
+test('a stream\'s characters split across chunks arrive whole', async () => {
+    const bytes = new TextEncoder().encode('{"action":"é"}');
+    globalThis.fetch = async () => new Response(new ReadableStream({
+        start(controller) {
+            for (const byte of bytes) {
+                controller.enqueue(new Uint8Array([byte]));
+            }
+            controller.close();
+        },
+    }));
+    assert.equal((await new RelayClient(URL_).send(SIGNALS)).action, 'é');
+});
+
+test('a fetch that rejects is network', async () => {
+    globalThis.fetch = async () => {
+        throw new TypeError('Network request failed');
+    };
+    assert.deepEqual(await new RelayClient(URL_).send(SIGNALS), {
+        ok: false, error: 'network', message: 'Network request failed',
+    });
+});
+
+test('a connection that breaks in the body is network', async () => {
+    globalThis.fetch = async () => ({
+        status: 200,
+        text: async () => {
+            throw new TypeError('reset');
+        },
+    });
+    assert.equal((await new RelayClient(URL_).send(SIGNALS)).error, 'network');
+});
+
+test('a timeout aborts the request and answers timeout', async () => {
+    let signal;
+    globalThis.fetch = (url, init) => {
+        signal = init.signal;
+        return new Promise((resolve, reject) => {
+            init.signal.addEventListener('abort', () => reject(new Error('Aborted')));
+        });
+    };
+    assert.deepEqual(await new RelayClient(URL_, { timeoutMs: 20 }).send(SIGNALS), {
+        ok: false, error: 'timeout', message: 'no answer in 20 ms',
+    });
+    assert.equal(signal.aborted, true);
+});
+
+test('a fetch that ignores the abort still times out', async () => {
+    globalThis.fetch = () => new Promise(() => {});
+    assert.equal((await new RelayClient(URL_, { timeoutMs: 20 }).send(SIGNALS)).error, 'timeout');
+});
+
+test('the timeout is 5 seconds unless asked for', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    globalThis.fetch = () => new Promise(() => {});
+    let answer;
+    const sent = new RelayClient(URL_).send(SIGNALS).then((got) => {
+        answer = got;
+    });
+    t.mock.timers.tick(4_999);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(answer, undefined);
+    t.mock.timers.tick(1);
+    await sent;
+    assert.equal(answer.error, 'timeout');
+});
+
+test('a timeout longer than a timer can hold does not fire at once', async () => {
+    globalThis.fetch = async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        return new Response('{"action":"allow"}');
+    };
+    assert.equal((await new RelayClient(URL_, { timeoutMs: 1e12 }).send(SIGNALS)).ok, true);
+});
+
+test('the constructor refuses what is not an http or https URL', () => {
+    for (const url of ['', 'api.example.com', '/check', 'ftp://example.com', 'https://', 'http:///x',
+        'file:///etc/hosts', 'https://exa mple.com', ' https://example.com', undefined, null, 5]) {
+        assert.throws(() => new RelayClient(url), TypeError, String(url));
+    }
+    for (const url of ['http://10.0.2.2:8080', 'HTTPS://Example.com/a?b=1', 'http://localhost']) {
+        new RelayClient(url);
+    }
+});
+
+test('the constructor refuses a timeout that is not a positive finite number', () => {
+    for (const timeoutMs of [0, -1, NaN, Infinity, -Infinity, '5000', null]) {
+        assert.throws(() => new RelayClient(URL_, { timeoutMs: timeoutMs }), RangeError, String(timeoutMs));
+    }
+    new RelayClient(URL_, { timeoutMs: 1 });
+});

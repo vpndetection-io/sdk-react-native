@@ -1,0 +1,12 @@
+node_modules/
+dist/
+
+# A local `pnpm pack`.
+*.tgz
+
+# pnpm store, if a container run ever lands one here.
+.pnpm-store/
+
+# Gradle, when the Android folder is built in place.
+android/build/
+android/.gradle/

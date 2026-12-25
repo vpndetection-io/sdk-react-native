@@ -1,0 +1,21 @@
+{
+    "compilerOptions": {
+        // Hermes, a browser and Node all run this, so no Node types and no DOM: fetch,
+        // AbortController and the timers are typed by React Native's own globals.
+        "types": [],
+        "lib": ["ES2022"],
+        "target": "ES2022",
+        // NodeNext so every relative import names its `.js` file, which Node needs to load dist.
+        "module": "NodeNext",
+        "moduleResolution": "NodeNext",
+        "strict": true,
+        "noImplicitReturns": true,
+        "verbatimModuleSyntax": true,
+        "declaration": true,
+        "outDir": "dist",
+        "rootDir": "src",
+        "skipLibCheck": true,
+        "forceConsistentCasingInFileNames": true
+    },
+    "include": ["src/**/*"]
+}

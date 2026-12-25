@@ -1,0 +1,171 @@
+import { SDK_NAME, SDK_VERSION, toWire, type DeviceSignals } from './signals.js';
+
+export type RelayOptions = {
+    /** How long `send` waits for the whole answer, in milliseconds. 5000 by default. */
+    timeoutMs?: number;
+};
+
+export type SendOptions = {
+    /** Extra request headers, such as your user's session. `Content-Type` stays the library's. */
+    headers?: Record<string, string>;
+};
+
+/** What your backend answered, or why there is no answer. */
+export type RelayAnswer =
+    | { ok: true; action: string; body: Record<string, unknown> }
+    | { ok: false; error: 'http'; status: number; message: string }
+    | { ok: false; error: 'unreadable' | 'timeout' | 'network'; message: string };
+
+const DEFAULT_TIMEOUT_MS = 5_000;
+// The longest delay a timer holds: a longer one fires at once.
+const MAX_TIMER_MS = 2_147_483_647;
+const MAX_ANSWER_BYTES = 64 * 1024;
+
+/** Posts the signals to your own backend, which holds the VPNDetection key and answers with an action. */
+export class RelayClient {
+    private readonly url: string;
+    private readonly timeoutMs: number;
+
+    constructor(url: string, options: RelayOptions = {}) {
+        // A pattern, not `new URL`: React Native's URL accepts anything.
+        if (typeof url !== 'string' || !/^https?:\/\/[^\s/?#][^\s]*$/i.test(url)) {
+            throw new TypeError('The relay URL must be http or https.');
+        }
+        const timeoutMs = options.timeoutMs === undefined ? DEFAULT_TIMEOUT_MS : options.timeoutMs;
+        if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+            throw new RangeError('timeoutMs must be a positive number.');
+        }
+        this.url = url;
+        this.timeoutMs = Math.min(timeoutMs, MAX_TIMER_MS);
+    }
+
+    /** One POST, never retried. A request that fails is an answer with `ok: false`, not a rejection. */
+    async send(signals: DeviceSignals, options: SendOptions = {}): Promise<RelayAnswer> {
+        const controller = new AbortController();
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        // Raced against the request too, for a fetch that ignores its abort signal.
+        const timeout = new Promise<RelayAnswer>((resolve) => {
+            timer = setTimeout(() => {
+                controller.abort();
+                resolve({ ok: false, error: 'timeout', message: `no answer in ${this.timeoutMs} ms` });
+            }, this.timeoutMs);
+        });
+        try {
+            return await Promise.race([
+                this.post(JSON.stringify(toWire(signals)), requestHeaders(options.headers), controller),
+                timeout,
+            ]);
+        } finally {
+            clearTimeout(timer);
+        }
+    }
+
+    private async post(
+        body: string,
+        headers: Record<string, string>,
+        controller: AbortController,
+    ): Promise<RelayAnswer> {
+        try {
+            const request = {
+                method: 'POST',
+                headers: headers,
+                body: body,
+                signal: controller.signal,
+                // A POST is never replayed. React Native's fetch ignores this and follows.
+                redirect: 'manual' as const,
+            };
+            const response = await fetch(this.url, request);
+            if (response.status < 200 || response.status > 299) {
+                return {
+                    ok: false,
+                    error: 'http',
+                    status: response.status,
+                    message: `the backend answered ${response.status}`,
+                };
+            }
+            return parseAnswer(await readCapped(response));
+        } catch (err) {
+            const message = err instanceof Error ? err.message : String(err);
+            return { ok: false, error: 'network', message: message };
+        }
+    }
+}
+
+function requestHeaders(extra: Record<string, string> = {}): Record<string, string> {
+    const headers: Record<string, string> = {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Accept': 'application/json',
+        'User-Agent': `${SDK_NAME}/${SDK_VERSION}`,
+    };
+    for (const [name, value] of Object.entries(extra)) {
+        const lower = name.toLowerCase();
+        if (lower === 'content-type') {
+            continue;
+        }
+        // Header names ignore case: two spellings of one would be sent as one joined value.
+        for (const own of Object.keys(headers)) {
+            if (own.toLowerCase() === lower) {
+                delete headers[own];
+            }
+        }
+        headers[name] = value;
+    }
+    return headers;
+}
+
+// A browser's, not among React Native's globals.
+declare const TextDecoder: undefined | (new () => {
+    decode(chunk?: Uint8Array, options?: { stream?: boolean }): string;
+});
+
+type Body = {
+    getReader(): {
+        read(): Promise<{ done: boolean; value?: Uint8Array }>;
+        cancel(): Promise<void>;
+    };
+};
+
+// The answer's text, or null past the cap. A browser's body streams, so no more than the cap is read;
+// React Native's fetch hands over the whole text, which is then only measured.
+async function readCapped(response: { text(): Promise<string> }): Promise<string | null> {
+    const stream = (response as { body?: Body | null }).body;
+    if (!stream || typeof TextDecoder === 'undefined') {
+        const text = await response.text();
+        return text.length > MAX_ANSWER_BYTES ? null : text;
+    }
+    const reader = stream.getReader();
+    const decoder = new TextDecoder();
+    let text = '';
+    let length = 0;
+    for (;;) {
+        const chunk = await reader.read();
+        if (chunk.done || !chunk.value) {
+            return text + decoder.decode();
+        }
+        length += chunk.value.byteLength;
+        if (length > MAX_ANSWER_BYTES) {
+            await reader.cancel();
+            return null;
+        }
+        text += decoder.decode(chunk.value, { stream: true });
+    }
+}
+
+function parseAnswer(text: string | null): RelayAnswer {
+    if (text === null) {
+        return { ok: false, error: 'unreadable', message: 'the answer is over 64 KiB' };
+    }
+    let body: unknown;
+    try {
+        body = JSON.parse(text);
+    } catch {
+        body = null;
+    }
+    if (typeof body === 'object' && body !== null && !Array.isArray(body)) {
+        const action = (body as Record<string, unknown>).action;
+        if (typeof action === 'string' && action !== '') {
+            return { ok: true, action: action, body: body as Record<string, unknown> };
+        }
+    }
+    return { ok: false, error: 'unreadable', message: 'the answer is not a JSON object with an action' };
+}

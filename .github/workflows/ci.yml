@@ -1,0 +1,72 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node: ['22', '24', '26']
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run lint
+      - run: pnpm run typecheck
+      - run: pnpm run test
+      - run: pnpm pack
+
+  # The packed tarball in a bare app, built for Android: the Kotlin module and the codegen, with the
+  # oldest React Native the package takes and the newest.
+  android:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        react-native: ['0.82.1', '0.89.1']
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: pnpm
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: pnpm install --frozen-lockfile
+      - run: scripts/ci-app.sh "$RUNNER_TEMP/app" ${{ matrix.react-native }}
+      - run: ./gradlew assembleRelease -PreactNativeArchitectures=x86_64
+        working-directory: ${{ runner.temp }}/app/android
+
+  # The same for the iOS simulator, which is the only place the Objective-C++ module is compiled.
+  ios:
+    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        react-native: ['0.82.1', '0.89.1']
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: scripts/ci-app.sh "$RUNNER_TEMP/app" ${{ matrix.react-native }}
+      - run: bundle install && bundle exec pod install
+        working-directory: ${{ runner.temp }}/app/ios
+      - run: >-
+          xcodebuild -workspace CiApp.xcworkspace -scheme CiApp -configuration Release
+          -sdk iphonesimulator -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+        working-directory: ${{ runner.temp }}/app/ios
