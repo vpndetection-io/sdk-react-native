@@ -66,7 +66,11 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: scripts/ci-app.sh "$RUNNER_TEMP/app" ${{ matrix.react-native }}
       # Ruby 3.4 dropped nkf, which CocoaPods needs, and only a newer React Native's Gemfile names it.
-      - run: |
+      # RCT_USE_RN_DEP takes React Native's C++ dependencies prebuilt, as 0.89 does by itself: Xcode 26.6
+      # does not compile the fmt that 0.82 brings.
+      - env:
+          RCT_USE_RN_DEP: '1'
+        run: |
           grep -q "'nkf'" ../Gemfile || bundle add nkf --skip-install
           bundle install
           bundle exec pod install
