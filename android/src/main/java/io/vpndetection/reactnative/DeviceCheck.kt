@@ -36,8 +36,8 @@ internal class DeviceCheck(private val context: Context) {
 
     private fun networkProxy(): String? = readOrNull {
         val manager = context.getSystemService(ConnectivityManager::class.java) ?: return@readOrNull null
-        val network = manager.activeNetwork ?: return@readOrNull null
-        val proxy = manager.getLinkProperties(network)?.httpProxy ?: return@readOrNull null
+        // A device-wide proxy can override the one on the active network.
+        val proxy = manager.defaultProxy ?: return@readOrNull null
         hostAndPort(proxy.host, proxy.port.takeIf { it > 0 }?.toString())
     }
 
