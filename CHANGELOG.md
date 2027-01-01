@@ -2,6 +2,15 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 1.0.2 - 2027-01-01
+
+### Fixes
+
+- Reject invalid UTF-8 before accepting a relay action ([`949af15`](https://github.com/vpndetection-io/sdk-react-native/commit/949af151cb0e77440a72fc928d191b24ed8339ac))
+- Report the proxy Android uses for this app ([`983f41e`](https://github.com/vpndetection-io/sdk-react-native/commit/983f41eaec48313bec405ff82c8309f63830993d))
+- Enforce the relay timeout and stop reading failed requests ([`4420abf`](https://github.com/vpndetection-io/sdk-react-native/commit/4420abf1e840a02aed9fabdb0e1f84fec27e6e32))
+- Reject relay URLs with a missing host or an invalid port ([`c5c81d4`](https://github.com/vpndetection-io/sdk-react-native/commit/c5c81d41040a26a193e0fab8a3d03835a08dba38))
+
 ## 1.0.1 - 2027-01-01
 
 ### Fixes

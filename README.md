@@ -134,7 +134,7 @@ One `POST` to your backend and nothing to us:
 
 ```json
 {
-    "sdk": { "name": "vpndetection-react-native", "version": "1.0.1" },
+    "sdk": { "name": "vpndetection-react-native", "version": "1.0.2" },
     "signals": {
         "on_vpn": true,
         "proxy": null,

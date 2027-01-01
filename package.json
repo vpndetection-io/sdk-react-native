@@ -1,6 +1,6 @@
 {
     "name": "vpndetection-react-native",
-    "version": "1.0.1",
+    "version": "1.0.2",
     "description": "Official React Native library for the VPNDetection API. Read a phone's VPN and proxy signals and relay them to your own backend.",
     "type": "module",
     "packageManager": "pnpm@12.12.1",
