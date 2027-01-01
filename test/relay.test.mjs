@@ -194,7 +194,92 @@ for (const failure of ['rejects', 'never settles']) {
     });
 }
 
-// React Native's fetch has no body stream: only the whole text.
+test('a stream with bad UTF-8 is unreadable even when the action itself is intact', async () => {
+    const bytes = Buffer.from('{"action":"allow","note":"café"}');
+    answerWith(bytes);
+    const client = new RelayClient(URL_);
+    assert.equal((await client.send(SIGNALS)).body.note, 'café');
+    bytes[bytes.indexOf(0xc3)] = 0xff;
+    answerWith(bytes);
+    assert.equal((await client.send(SIGNALS)).error, 'unreadable');
+});
+
+test('a stream still stops at the byte limit without TextDecoder', async () => {
+    const decoder = globalThis.TextDecoder;
+    let canceled = false;
+    try {
+        globalThis.TextDecoder = undefined;
+        const body = new ReadableStream({
+            start(controller) {
+                controller.enqueue(new Uint8Array(65_537));
+            },
+            cancel() {
+                canceled = true;
+            },
+        });
+        globalThis.fetch = async () => ({ status: 200, body: body, text: async () => padded(65_537) });
+        const answer = await new RelayClient(URL_).send(SIGNALS);
+        assert.equal(answer.error, 'unreadable');
+        assert.equal(canceled, true);
+    } finally {
+        globalThis.TextDecoder = decoder;
+    }
+});
+
+for (const decode of ['with TextDecoder', 'without TextDecoder', 'with a lenient polyfill']) {
+    test(`a native response uses the original UTF-8 bytes ${decode}`, async () => {
+        const decoder = globalThis.TextDecoder;
+        if (decode === 'without TextDecoder') {
+            globalThis.TextDecoder = undefined;
+        } else if (decode === 'with a lenient polyfill') {
+            globalThis.TextDecoder = class extends decoder {
+                constructor() {
+                    super();
+                }
+            };
+        }
+        try {
+            const client = new RelayClient(URL_);
+            const action = 'café 中文 🌍 100% \uFFFD';
+            const valid = Buffer.from(JSON.stringify({ action: action }));
+            const corrupt = Buffer.from(valid);
+            corrupt[corrupt.indexOf(0xf0)] = 0xff;
+            const limit = Buffer.alloc(65_536, 32);
+            valid.copy(limit);
+            const over = Buffer.concat([limit, Buffer.from(' ')]);
+            async function send(bytes) {
+                globalThis.fetch = async () => ({
+                    status: 200,
+                    arrayBuffer: async () => Uint8Array.from(bytes).buffer,
+                    text: async () => bytes.toString('utf8'),
+                });
+                return client.send(SIGNALS);
+            }
+            assert.equal((await send(limit)).action, action);
+            assert.equal((await send(over)).error, 'unreadable');
+            assert.equal((await send(corrupt)).error, 'unreadable');
+            const bom = Buffer.from([0xef, 0xbb, 0xbf]);
+            assert.equal((await send(Buffer.concat([bom, valid]))).action, action);
+        } finally {
+            globalThis.TextDecoder = decoder;
+        }
+    });
+}
+
+test('a broken download is a network error when fetch exposes bytes', async () => {
+    globalThis.fetch = async () => ({
+        status: 200,
+        arrayBuffer: async () => {
+            throw new TypeError('connection reset');
+        },
+        text: async () => '{"action":"allow"}',
+    });
+    const answer = await new RelayClient(URL_).send(SIGNALS);
+    assert.equal(answer.error, 'network');
+    assert.equal(answer.message, 'connection reset');
+});
+
+// Some fetch implementations expose only text.
 test('without a body stream the text is read, and capped the same', async () => {
     for (const [bytes, ok] of [[65_536, true], [65_537, false]]) {
         globalThis.fetch = async () => ({ status: 200, text: async () => padded(bytes) });

@@ -120,9 +120,11 @@ The same backend is a small project you can run in [twelve languages](https://gi
 | `error` | What happened |
 | --- | --- |
 | `http` | Your backend answered with something other than a `2xx`. `status` has the code, or `0` if a browser hides a redirect's status |
-| `unreadable` | A `2xx` came back without a JSON object that has an `action` |
+| `unreadable` | The `2xx` reply exceeded 64 KiB or wasn't a UTF-8 JSON object with a nonempty `action` string |
 | `timeout` | The full answer didn't arrive in five seconds. `new RelayClient(url, { timeoutMs: 3000 })` changes that |
 | `network` | The phone is offline, or the connection broke |
+
+If `fetch` gives the library only text, the library counts its UTF-8 bytes but can't tell whether the phone replaced a bad byte.
 
 An underground car park gives you `network`, so decide per moment what a missing answer means. A voucher can go out and be looked at later. A payout can wait.
 

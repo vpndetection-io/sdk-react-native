@@ -43,10 +43,23 @@ async function main(app) {
 async function listen(requests) {
     const server = createServer((req, res) => {
         let body = '';
+        req.setEncoding('utf8');
         req.on('data', (chunk) => (body += chunk));
         req.on('end', () => {
             requests[req.url] = { method: req.method, agent: req.headers['user-agent'], body: JSON.parse(body) };
             res.setHeader('Content-Type', 'application/json');
+            if (req.url === '/limit' || req.url === '/over') {
+                const text = '{"action":"café 🌍"}';
+                const bytes = req.url === '/limit' ? 65_536 : 65_537;
+                res.end(text + ' '.repeat(bytes - Buffer.byteLength(text)));
+                return;
+            }
+            if (req.url === '/malformed') {
+                res.write('{"action":"allow","note":"');
+                res.write(Buffer.from([0xff]));
+                res.end('"}');
+                return;
+            }
             res.end('{"action":"ask"}');
         });
     });
@@ -70,6 +83,9 @@ function checkRequests(requests) {
     const seen = requests['/seen'].body;
     assert.deepEqual(seen.signals, check.body);
     assert.deepEqual(seen.answer, { ok: true, action: 'ask', body: { action: 'ask' } });
+    assert.equal(seen.atLimit, 'café 🌍');
+    assert.equal(seen.overLimit.error, 'unreadable');
+    assert.equal(seen.malformed.error, 'unreadable');
 }
 
 async function bundleId(app) {

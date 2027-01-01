@@ -169,10 +169,19 @@ function inBrowser(): boolean {
     return typeof scope.document !== 'undefined' || typeof scope.WorkerGlobalScope !== 'undefined';
 }
 
-// A browser's, not among React Native's globals.
-declare const TextDecoder: undefined | (new () => {
+type Decoder = {
     decode(chunk?: Uint8Array, options?: { stream?: boolean }): string;
-});
+};
+
+// A browser's decoder may be missing or polyfilled on a phone.
+declare const TextDecoder: undefined | (new (label: string, options: { fatal: boolean }) =>
+    Decoder & { readonly fatal: boolean });
+
+type RelayResponse = {
+    body?: { getReader(): Reader } | null;
+    arrayBuffer?(): Promise<ArrayBuffer>;
+    text(): Promise<string>;
+};
 
 type Reader = {
     read(): Promise<{ done: boolean; value?: Uint8Array }>;
@@ -202,29 +211,67 @@ function withinByteLimit(text: string): boolean {
     return true;
 }
 
-// Stop reading a stream at the limit. When fetch returns the entire body, check it before parsing.
-async function readCapped(response: { text(): Promise<string> }): Promise<string | null> {
-    const stream = (response as { body?: { getReader(): Reader } | null }).body;
-    if (!stream || typeof TextDecoder === 'undefined') {
-        const text = await response.text();
-        return withinByteLimit(text) ? text : null;
-    }
-    const reader = stream.getReader();
-    const decoder = new TextDecoder();
-    let text = '';
-    let length = 0;
-    for (;;) {
-        const chunk = await reader.read();
-        if (chunk.done || !chunk.value) {
-            return text + decoder.decode();
+// text() may replace an invalid byte inside a valid action. Prefer the original bytes.
+async function readCapped(response: RelayResponse): Promise<string | null> {
+    if (typeof response.body?.getReader === 'function') {
+        const decoder = strictDecoder();
+        const reader = response.body.getReader();
+        let text = '';
+        let length = 0;
+        for (;;) {
+            const chunk = await reader.read();
+            length += chunk.value?.byteLength ?? 0;
+            if (length > MAX_ANSWER_BYTES) {
+                void stopReading(reader);
+                return null;
+            }
+            try {
+                text += decoder.decode(chunk.value, { stream: !chunk.done });
+            } catch {
+                void stopReading(reader);
+                return '';
+            }
+            if (chunk.done) {
+                return text;
+            }
         }
-        length += chunk.value.byteLength;
-        if (length > MAX_ANSWER_BYTES) {
-            void stopReading(reader);
+    }
+    if (typeof response.arrayBuffer === 'function') {
+        const bytes = new Uint8Array(await response.arrayBuffer());
+        if (bytes.byteLength > MAX_ANSWER_BYTES) {
             return null;
         }
-        text += decoder.decode(chunk.value, { stream: true });
+        try {
+            return strictDecoder().decode(bytes);
+        } catch {
+            return '';
+        }
     }
+    const text = await response.text();
+    return withinByteLimit(text) ? text : null;
+}
+
+function strictDecoder(): Decoder {
+    if (typeof TextDecoder === 'function') {
+        try {
+            const decoder = new TextDecoder('utf-8', { fatal: true });
+            if (decoder.fatal) {
+                return decoder;
+            }
+        } catch {
+            // Some polyfills reject options they don't support.
+        }
+    }
+    // Hermes checks UTF-8 in percent escapes. A character can span chunks, so decode once at the end.
+    let escaped = '';
+    return {
+        decode(bytes, options) {
+            if (bytes) {
+                escaped += Array.from(bytes, (b) => '%' + b.toString(16).padStart(2, '0')).join('');
+            }
+            return options?.stream ? '' : decodeURIComponent(escaped).replace(/^\uFEFF/, '');
+        },
+    };
 }
 
 // A reply we already refused stays unreadable even if cancel fails or never finishes.
