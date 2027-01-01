@@ -27,8 +27,7 @@ export class RelayClient {
     private readonly timeoutMs: number;
 
     constructor(url: string, options: RelayOptions = {}) {
-        // A pattern, not `new URL`: React Native's URL accepts anything.
-        if (typeof url !== 'string' || !/^https?:\/\/[^\s/?#][^\s]*$/i.test(url)) {
+        if (typeof url !== 'string' || !isRelayUrl(url)) {
             throw new TypeError('The relay URL must be http or https.');
         }
         const timeoutMs = options.timeoutMs === undefined ? DEFAULT_TIMEOUT_MS : options.timeoutMs;
@@ -88,6 +87,27 @@ export class RelayClient {
             const message = err instanceof Error ? err.message : String(err);
             return { ok: false, error: 'network', message: message };
         }
+    }
+}
+
+function isRelayUrl(url: string): boolean {
+    // React Native's URL constructor can accept an empty host or a nonnumeric port.
+    const authority = /^https?:\/\/([^\s\\/?#]+)(?:[/?#]\S*)?$/i.exec(url)?.[1];
+    if (!authority) {
+        return false;
+    }
+    const host = authority.slice(authority.lastIndexOf('@') + 1);
+    const match = /^(?:\[[a-f0-9:.]+\]|[^:[\]]+)(?::(\d+))?$/i.exec(host);
+    if (!match || Number(match[1]) > 65_535) {
+        return false;
+    }
+    try {
+        if (typeof URL === 'function') {
+            new URL(url);
+        }
+        return true;
+    } catch {
+        return false;
     }
 }
 
