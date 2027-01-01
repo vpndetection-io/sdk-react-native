@@ -23,7 +23,7 @@ export type WireSignals = {
 
 export const SDK_NAME = 'vpndetection-react-native';
 // The version of package.json, which a test holds it to.
-export const SDK_VERSION = '1.0.0';
+export const SDK_VERSION = '1.0.1';
 
 /** The signals as your backend receives them, for a request your app makes itself. */
 export function toWire(signals: DeviceSignals): WireSignals {

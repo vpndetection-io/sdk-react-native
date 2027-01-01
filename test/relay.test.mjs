@@ -5,7 +5,7 @@ const { RelayClient } = await import('../dist/index.web.js');
 
 const URL_ = 'https://api.example.com/check';
 const SIGNALS = { onVpn: true, proxy: null, interfaces: ['lo'], tunnelInterfaces: ['tun0'] };
-const BODY = '{"sdk":{"name":"vpndetection-react-native","version":"1.0.0"},"signals":{"on_vpn":true,'
+const BODY = '{"sdk":{"name":"vpndetection-react-native","version":"1.0.1"},"signals":{"on_vpn":true,'
     + '"proxy":null,"interfaces":["lo"],"tunnel_interfaces":["tun0"]}}';
 
 const realFetch = globalThis.fetch;
@@ -34,7 +34,7 @@ test('send posts the exact body once, with the library\'s headers', async () => 
     assert.deepEqual(calls[0].init.headers, {
         'Content-Type': 'application/json; charset=utf-8',
         'Accept': 'application/json',
-        'User-Agent': 'vpndetection-react-native/1.0.0',
+        'User-Agent': 'vpndetection-react-native/1.0.1',
     });
 });
 
@@ -70,7 +70,7 @@ test('an app whose polyfill made a document still names the library', async () =
         delete globalThis.document;
         delete globalThis.navigator.product;
     }
-    assert.equal(calls[0].init.headers['User-Agent'], 'vpndetection-react-native/1.0.0');
+    assert.equal(calls[0].init.headers['User-Agent'], 'vpndetection-react-native/1.0.1');
 });
 
 test('the caller\'s headers go on top, and Content-Type is not theirs to replace', async () => {

@@ -49,12 +49,12 @@ test('a native module that throws at once reads the same', async () => {
 test('toWire is the exact body, null members included', () => {
     assert.equal(
         JSON.stringify(toWire({ ...VPN, proxy: null })),
-        '{"sdk":{"name":"vpndetection-react-native","version":"1.0.0"},"signals":{"on_vpn":true,'
+        '{"sdk":{"name":"vpndetection-react-native","version":"1.0.1"},"signals":{"on_vpn":true,'
             + '"proxy":null,"interfaces":["lo","tun0","wlan0"],"tunnel_interfaces":["tun0"]}}',
     );
     assert.equal(
         JSON.stringify(toWire(NOTHING)),
-        '{"sdk":{"name":"vpndetection-react-native","version":"1.0.0"},"signals":{"on_vpn":null,'
+        '{"sdk":{"name":"vpndetection-react-native","version":"1.0.1"},"signals":{"on_vpn":null,'
             + '"proxy":null,"interfaces":null,"tunnel_interfaces":null}}',
     );
 });

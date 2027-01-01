@@ -2,6 +2,12 @@
 
 What each release changed for you, newest first. Each line is a commit's summary, linked to its full description and diff.
 
+## 1.0.1 - 2027-01-01
+
+### Fixes
+
+- Count the 64 KiB limit on relay replies in UTF-8 bytes ([`c62be32`](https://github.com/vpndetection-io/sdk-react-native/commit/c62be322a70dd3d4f32f42fe07dfbe91e4429501))
+
 ## 1.0.0 - 2026-12-25
 
 ### Features
