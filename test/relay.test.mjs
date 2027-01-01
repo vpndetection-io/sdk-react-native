@@ -113,10 +113,17 @@ test('a status that is not 2xx is http, a redirect included', async () => {
 });
 
 test('a 503 stops the download even if the server leaves the body open', async () => {
-    answerWith(new ReadableStream(), 503);
-    const answer = await new RelayClient(URL_).send(SIGNALS);
+    let canceled = false;
+    answerWith(new ReadableStream({
+        cancel() {
+            canceled = true;
+            return new Promise(() => {});
+        },
+    }), 503);
+    const answer = await new RelayClient(URL_, { timeoutMs: 200 }).send(SIGNALS);
     assert.equal(answer.error, 'http');
     assert.equal(answer.status, 503);
+    assert.equal(canceled, true);
     assert.equal(calls[0].init.signal.aborted, true);
 });
 

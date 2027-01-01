@@ -83,8 +83,9 @@ export class RelayClient {
                 // A POST is never replayed. React Native's fetch ignores this and follows.
                 redirect: 'manual' as const,
             };
-            const response = await fetch(this.url, request);
+            const response: Response & RelayResponse = await fetch(this.url, request);
             if (response.status < 200 || response.status > 299) {
+                void stopReading(response.body);
                 controller.abort();
                 if (response.type === 'opaqueredirect') {
                     return { ok: false, error: 'http', status: 0, message: 'the browser hid the redirect code' };
@@ -178,7 +179,7 @@ declare const TextDecoder: undefined | (new (label: string, options: { fatal: bo
     Decoder & { readonly fatal: boolean });
 
 type RelayResponse = {
-    body?: { getReader(): Reader } | null;
+    body?: { getReader(): Reader; cancel(): Promise<void> } | null;
     arrayBuffer?(): Promise<ArrayBuffer>;
     text(): Promise<string>;
 };
@@ -274,10 +275,10 @@ function strictDecoder(): Decoder {
     };
 }
 
-// A reply we already refused stays unreadable even if cancel fails or never finishes.
-async function stopReading(reader: Reader): Promise<void> {
+// A reply we already refused keeps its error even if cancel fails or never finishes.
+async function stopReading(source?: { cancel(): Promise<void> } | null): Promise<void> {
     try {
-        await reader.cancel();
+        await source?.cancel();
     } catch {}
 }
 
