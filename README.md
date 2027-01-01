@@ -77,8 +77,13 @@ Here is the other half of the voucher, with [Express](https://expressjs.com) and
 import express from 'express';
 import { VPNDetection } from 'vpndetection';
 
+const apiKey = process.env.VPNDETECTION_API_KEY?.replace(/^[\s\u0085]+|[\s\u0085]+$/gu, '');
+if (!apiKey) {
+    throw new Error('Set VPNDETECTION_API_KEY to your VPNDetection API key.');
+}
+
 const client = new VPNDetection({
-    apiKey: process.env.VPNDETECTION_API_KEY,
+    apiKey,
     timeoutMs: 2000, // the phone waits five seconds, so give up before it does
     retries: 0,
 });
