@@ -40,20 +40,30 @@ export class RelayClient {
 
     /** One POST, never retried. A request that fails is an answer with `ok: false`, not a rejection. */
     async send(signals: DeviceSignals, options: SendOptions = {}): Promise<RelayAnswer> {
+        const deadline = now() + this.timeoutMs;
         const controller = new AbortController();
+        const expired: RelayAnswer = {
+            ok: false, error: 'timeout', message: `no answer in ${this.timeoutMs} ms`,
+        };
         let timer: ReturnType<typeof setTimeout> | undefined;
         // Raced against the request too, for a fetch that ignores its abort signal.
         const timeout = new Promise<RelayAnswer>((resolve) => {
             timer = setTimeout(() => {
+                resolve(expired);
                 controller.abort();
-                resolve({ ok: false, error: 'timeout', message: `no answer in ${this.timeoutMs} ms` });
             }, this.timeoutMs);
         });
         try {
-            return await Promise.race([
+            const answer = await Promise.race([
                 this.post(JSON.stringify(toWire(signals)), requestHeaders(options.headers), controller),
                 timeout,
             ]);
+            // A busy event loop can finish the request before it runs an overdue timer.
+            if (now() >= deadline) {
+                controller.abort();
+                return expired;
+            }
+            return answer;
         } finally {
             clearTimeout(timer);
         }
@@ -75,6 +85,10 @@ export class RelayClient {
             };
             const response = await fetch(this.url, request);
             if (response.status < 200 || response.status > 299) {
+                controller.abort();
+                if (response.type === 'opaqueredirect') {
+                    return { ok: false, error: 'http', status: 0, message: 'the browser hid the redirect code' };
+                }
                 return {
                     ok: false,
                     error: 'http',
@@ -109,6 +123,11 @@ function isRelayUrl(url: string): boolean {
     } catch {
         return false;
     }
+}
+
+function now(): number {
+    const clock = (globalThis as { performance?: { now?(): number } }).performance;
+    return clock?.now?.() ?? Date.now();
 }
 
 function requestHeaders(extra: Record<string, string> = {}): Record<string, string> {
@@ -155,11 +174,9 @@ declare const TextDecoder: undefined | (new () => {
     decode(chunk?: Uint8Array, options?: { stream?: boolean }): string;
 });
 
-type Body = {
-    getReader(): {
-        read(): Promise<{ done: boolean; value?: Uint8Array }>;
-        cancel(): Promise<void>;
-    };
+type Reader = {
+    read(): Promise<{ done: boolean; value?: Uint8Array }>;
+    cancel(): Promise<void>;
 };
 
 // React Native can return just the decoded text, without a body stream or a TextEncoder.
@@ -187,7 +204,7 @@ function withinByteLimit(text: string): boolean {
 
 // Stop reading a stream at the limit. When fetch returns the entire body, check it before parsing.
 async function readCapped(response: { text(): Promise<string> }): Promise<string | null> {
-    const stream = (response as { body?: Body | null }).body;
+    const stream = (response as { body?: { getReader(): Reader } | null }).body;
     if (!stream || typeof TextDecoder === 'undefined') {
         const text = await response.text();
         return withinByteLimit(text) ? text : null;
@@ -203,11 +220,18 @@ async function readCapped(response: { text(): Promise<string> }): Promise<string
         }
         length += chunk.value.byteLength;
         if (length > MAX_ANSWER_BYTES) {
-            await reader.cancel();
+            void stopReading(reader);
             return null;
         }
         text += decoder.decode(chunk.value, { stream: true });
     }
+}
+
+// A reply we already refused stays unreadable even if cancel fails or never finishes.
+async function stopReading(reader: Reader): Promise<void> {
+    try {
+        await reader.cancel();
+    } catch {}
 }
 
 function parseAnswer(text: string | null): RelayAnswer {

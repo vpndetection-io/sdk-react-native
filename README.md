@@ -119,9 +119,9 @@ The same backend is a small project you can run in [twelve languages](https://gi
 
 | `error` | What happened |
 | --- | --- |
-| `http` | Your backend answered with something other than a `2xx`. `status` has the code |
+| `http` | Your backend answered with something other than a `2xx`. `status` has the code, or `0` if a browser hides a redirect's status |
 | `unreadable` | A `2xx` came back without a JSON object that has an `action` |
-| `timeout` | Nothing came in five seconds. `new RelayClient(url, { timeoutMs: 3000 })` changes that |
+| `timeout` | The full answer didn't arrive in five seconds. `new RelayClient(url, { timeoutMs: 3000 })` changes that |
 | `network` | The phone is offline, or the connection broke |
 
 An underground car park gives you `network`, so decide per moment what a missing answer means. A voucher can go out and be looked at later. A payout can wait.

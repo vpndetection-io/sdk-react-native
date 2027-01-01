@@ -112,6 +112,22 @@ test('a status that is not 2xx is http, a redirect included', async () => {
     }
 });
 
+test('a 503 stops the download even if the server leaves the body open', async () => {
+    answerWith(new ReadableStream(), 503);
+    const answer = await new RelayClient(URL_).send(SIGNALS);
+    assert.equal(answer.error, 'http');
+    assert.equal(answer.status, 503);
+    assert.equal(calls[0].init.signal.aborted, true);
+});
+
+test('a browser redirect with status zero explains why the code is missing', async () => {
+    globalThis.fetch = async () => ({ status: 0, type: 'opaqueredirect' });
+    const answer = await new RelayClient(URL_).send(SIGNALS);
+    assert.equal(answer.error, 'http');
+    assert.equal(answer.status, 0);
+    assert.match(answer.message, /redirect/);
+});
+
 test('a 2xx without a non-empty string action is unreadable', async () => {
     const bodies = [
         '', 'allow', '<html></html>', 'null', '"allow"', '["allow"]', '{}', '{"action":""}',
@@ -158,6 +174,25 @@ test('a streamed answer is canceled at the cap, not read to its end', async () =
     assert.equal(canceled, true);
     assert.ok(pulled < 10, `pulled ${pulled} chunks`);
 });
+
+for (const failure of ['rejects', 'never settles']) {
+    test(`an oversized reply stays unreadable when cancel ${failure}`, async () => {
+        answerWith(new ReadableStream({
+            start(controller) {
+                controller.enqueue(new Uint8Array(65_537));
+            },
+            cancel() {
+                if (failure === 'rejects') {
+                    return Promise.reject(new Error('closed'));
+                }
+                return new Promise(() => {});
+            },
+        }));
+        const answer = await new RelayClient(URL_, { timeoutMs: 200 }).send(SIGNALS);
+        assert.equal(answer.error, 'unreadable');
+        assert.equal(answer.message, 'the answer is over 64 KiB');
+    });
+}
 
 // React Native's fetch has no body stream: only the whole text.
 test('without a body stream the text is read, and capped the same', async () => {
@@ -233,6 +268,25 @@ test('a timeout aborts the request and answers timeout', async () => {
 test('a fetch that ignores the abort still times out', async () => {
     globalThis.fetch = () => new Promise(() => {});
     assert.equal((await new RelayClient(URL_, { timeoutMs: 20 }).send(SIGNALS)).error, 'timeout');
+});
+
+test('the body misses its deadline even if the timer has yet to run', async (t) => {
+    let time = 0;
+    let signal;
+    t.mock.method(performance, 'now', () => time);
+    globalThis.fetch = async (url, init) => {
+        signal = init.signal;
+        return {
+            status: 200,
+            text: async () => {
+                time = 100;
+                return '{"action":"allow"}';
+            },
+        };
+    };
+    const answer = await new RelayClient(URL_, { timeoutMs: 100 }).send(SIGNALS);
+    assert.equal(answer.error, 'timeout');
+    assert.equal(signal.aborted, true);
 });
 
 test('the timeout is 5 seconds unless asked for', async (t) => {
