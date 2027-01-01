@@ -167,6 +167,23 @@ test('without a body stream the text is read, and capped the same', async () => 
     }
 });
 
+test('without a stream the 64 KiB limit counts UTF-8 bytes, including emoji', async () => {
+    for (const scalar of ['é', '中', '🌍']) {
+        for (const bytes of [65_536, 65_537]) {
+            const size = Buffer.byteLength(scalar, 'utf8');
+            const text = padded(bytes).replace('a'.repeat(size), scalar);
+            assert.equal(Buffer.byteLength(text, 'utf8'), bytes);
+            globalThis.fetch = async () => ({ status: 200, text: async () => text });
+            const answer = await new RelayClient(URL_).send(SIGNALS);
+            if (bytes === 65_536) {
+                assert.equal(answer.action, 'allow');
+            } else {
+                assert.equal(answer.error, 'unreadable');
+            }
+        }
+    }
+});
+
 test('a stream\'s characters split across chunks arrive whole', async () => {
     const bytes = new TextEncoder().encode('{"action":"é"}');
     globalThis.fetch = async () => new Response(new ReadableStream({

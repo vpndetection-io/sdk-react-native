@@ -142,13 +142,35 @@ type Body = {
     };
 };
 
-// The answer's text, or null past the cap. A browser's body streams, so no more than the cap is read;
-// React Native's fetch hands over the whole text, which is then only measured.
+// React Native can return just the decoded text, without a body stream or a TextEncoder.
+// Each character takes at least one byte, so reject long answers before walking the string.
+function withinByteLimit(text: string): boolean {
+    if (text.length > MAX_ANSWER_BYTES) {
+        return false;
+    }
+    let bytes = 0;
+    for (const character of text) {
+        const unit = character.charCodeAt(0);
+        if (unit < 0x80) {
+            bytes += 1;
+        } else if (unit < 0x800) {
+            bytes += 2;
+        } else {
+            bytes += character.length === 2 ? 4 : 3;
+        }
+        if (bytes > MAX_ANSWER_BYTES) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Stop reading a stream at the limit. When fetch returns the entire body, check it before parsing.
 async function readCapped(response: { text(): Promise<string> }): Promise<string | null> {
     const stream = (response as { body?: Body | null }).body;
     if (!stream || typeof TextDecoder === 'undefined') {
         const text = await response.text();
-        return text.length > MAX_ANSWER_BYTES ? null : text;
+        return withinByteLimit(text) ? text : null;
     }
     const reader = stream.getReader();
     const decoder = new TextDecoder();
