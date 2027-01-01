@@ -422,12 +422,26 @@ test('a relay URL needs a host and a valid port even on a phone with a permissiv
             assert.throws(() => new RelayClient(`https://${host}/check`), TypeError, host);
         }
         new RelayClient('http://[::1]:65535/check');
+        new RelayClient('http://[::ffff:192.0.2.1]/check');
+        new RelayClient('https://[2001:db8:0:1:0:2:0:3]/check');
         globalThis.URL = undefined;
         new RelayClient('https://例.example/check?email=a%40b.example');
     } finally {
         globalThis.URL = parser;
     }
 });
+
+for (const host of ['foo|bar', 'foo%3Cbar', '[::1::1]', '[::ffff:192.0.2.256]', '[1:2:3:4:5:6:7]']) {
+    test(`the relay refuses ${host} even if the URL parser accepts it`, () => {
+        const parser = globalThis.URL;
+        globalThis.URL = class {};
+        try {
+            assert.throws(() => new RelayClient(`https://${host}:443/check`), TypeError);
+        } finally {
+            globalThis.URL = parser;
+        }
+    });
+}
 
 test('the constructor refuses a timeout that is not a positive finite number', () => {
     for (const timeoutMs of [0, -1, NaN, Infinity, -Infinity, '5000', null]) {

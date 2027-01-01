@@ -112,11 +112,24 @@ function isRelayUrl(url: string): boolean {
         return false;
     }
     const host = authority.slice(authority.lastIndexOf('@') + 1);
-    const match = /^(?:\[[a-f0-9:.]+\]|[^:[\]]+)(?::(\d+))?$/i.exec(host);
-    if (!match || Number(match[1]) > 65_535) {
+    const match = /^(?:\[([a-f0-9:.]+)\]|([^:[\]]+))(?::(\d+))?$/i.exec(host);
+    if (!match || Number(match[3]) > 65_535) {
         return false;
     }
     try {
+        if (match[1]) {
+            if (!isIPv6(match[1])) {
+                return false;
+            }
+        } else {
+            const name = decodeURIComponent(match[2]);
+            for (const character of name) {
+                const code = character.charCodeAt(0);
+                if (code <= 32 || code === 127 || '#%/:<>?@[\\]^|'.includes(character)) {
+                    return false;
+                }
+            }
+        }
         if (typeof URL === 'function') {
             new URL(url);
         }
@@ -124,6 +137,27 @@ function isRelayUrl(url: string): boolean {
     } catch {
         return false;
     }
+}
+
+function isIPv6(address: string): boolean {
+    // An IPv4 suffix occupies two of the eight 16-bit groups.
+    if (address.includes('.')) {
+        const start = address.lastIndexOf(':') + 1;
+        const octets = address.slice(start).split('.');
+        if (octets.length !== 4 || octets.some((s) => !/^(?:0|[1-9]\d{0,2})$/.test(s) || Number(s) > 255)) {
+            return false;
+        }
+        address = address.slice(0, start) + '0:0';
+    }
+    const halves = address.split('::');
+    if (halves.length > 2) {
+        return false;
+    }
+    const groups = halves.flatMap((part) => part ? part.split(':') : []);
+    if (groups.some((s) => !/^[a-f0-9]{1,4}$/i.test(s))) {
+        return false;
+    }
+    return halves.length === 2 ? groups.length < 8 : groups.length === 8;
 }
 
 function now(): number {
